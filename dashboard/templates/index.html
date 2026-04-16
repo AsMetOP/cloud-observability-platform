@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ObserveOps — Infrastructure Monitor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Bebas+Neue&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg:#070600;--bg1:#0f0c00;--bg2:#161200;--line:#2a2200;--line2:#3d3300;
+      --amber:#d97706;--amber2:#f59e0b;--amber3:#fbbf24;
+      --dim:#78716c;--text:#e8d5a3;--bright:#fef3c7;
+      --green:#65a30d;--red:#dc2626;--orange:#ea580c;
+      --mono:'IBM Plex Mono',monospace;--head:'Bebas Neue',sans-serif;
+    }
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+    html,body{height:100%;}
+    body{font-family:var(--mono);background:var(--bg);color:var(--text);font-size:12px;line-height:1.5;overflow:hidden;}
+    .topbar{display:flex;align-items:center;justify-content:space-between;padding:9px 20px;background:var(--bg1);border-bottom:1px solid var(--amber);}
+    .topbar-left{display:flex;align-items:baseline;gap:16px;}
+    .brand{font-family:var(--head);font-size:22px;color:var(--amber2);letter-spacing:2px;}
+    .brand-sub{font-size:10px;color:var(--dim);letter-spacing:3px;}
+    .topbar-right{display:flex;align-items:center;gap:24px;font-size:10px;color:var(--dim);letter-spacing:1px;}
+    .status-live{color:var(--green);display:flex;align-items:center;gap:6px;}
+    .status-live::before{content:'▶';font-size:8px;animation:blink 1.2s step-end infinite;}
+    @keyframes blink{50%{opacity:0;}}
+    #clock{color:var(--amber3);font-size:11px;}
+    .shell{display:grid;grid-template-columns:1fr 300px;grid-template-rows:auto 1fr auto;height:calc(100vh - 44px);}
+    .sec-label{font-family:var(--head);font-size:13px;letter-spacing:3px;color:var(--amber);padding:7px 16px 4px;background:var(--bg1);border-bottom:1px solid var(--line2);display:flex;align-items:center;justify-content:space-between;}
+    .sec-label span{font-family:var(--mono);font-size:9px;color:var(--dim);letter-spacing:1px;}
+    .server-pane{grid-column:1;grid-row:1;overflow:auto;}
+    .srv-table{width:100%;border-collapse:collapse;}
+    .srv-table th{font-size:9px;letter-spacing:2px;text-transform:uppercase;color:var(--dim);padding:5px 16px;text-align:left;border-bottom:1px solid var(--line2);background:var(--bg1);font-weight:400;}
+    .srv-table th:not(:first-child){text-align:right;}
+    .srv-table td{padding:7px 16px;border-bottom:1px solid var(--line);vertical-align:middle;}
+    .srv-table td:not(:first-child){text-align:right;}
+    .srv-table tr:hover td{background:var(--bg2);}
+    .srv-id{font-size:11px;font-weight:600;color:var(--bright);letter-spacing:1px;}
+    .srv-id::before{content:'›';color:var(--amber);margin-right:6px;}
+    .val{font-size:11px;font-weight:500;color:var(--text);}
+    .val.warn{color:var(--orange);}
+    .val.crit{color:var(--red);}
+    .val.ok{color:var(--green);}
+    .sparkbar{display:inline-flex;align-items:flex-end;gap:1px;height:14px;margin-left:6px;vertical-align:middle;}
+    .sparkbar-seg{width:3px;background:var(--line2);border-radius:1px;}
+    .sparkbar-seg.fill{background:var(--amber);}
+    .sparkbar-seg.warn{background:var(--orange);}
+    .sparkbar-seg.crit{background:var(--red);}
+    .net-val{font-size:10px;color:var(--dim);}
+    .chart-pane{grid-column:1;grid-row:2;display:flex;flex-direction:column;border-right:1px solid var(--line2);overflow:hidden;}
+    .chart-legend{display:flex;gap:16px;padding:4px 16px 6px;flex-wrap:wrap;background:var(--bg1);border-bottom:1px solid var(--line);}
+    .leg-item{display:flex;align-items:center;gap:5px;font-size:9px;color:var(--dim);letter-spacing:1px;}
+    .leg-line{width:14px;height:2px;}
+    .chart-wrap{flex:1;padding:10px 14px;position:relative;min-height:0;}
+    .cost-pane{grid-column:1;grid-row:3;border-top:1px solid var(--line2);border-right:1px solid var(--line2);}
+    .cost-table{width:100%;border-collapse:collapse;}
+    .cost-table th{font-size:9px;letter-spacing:2px;color:var(--dim);padding:5px 16px;text-align:left;border-bottom:1px solid var(--line);font-weight:400;}
+    .cost-table th:not(:first-child){text-align:right;}
+    .cost-table td{padding:6px 16px;border-bottom:1px solid var(--line);font-size:11px;}
+    .cost-table td:not(:first-child){text-align:right;}
+    .cost-table tr:last-child td{border-bottom:none;}
+    .dollar{color:var(--amber3);font-weight:600;}
+    .total-dollar{color:var(--amber2);font-size:13px;font-weight:600;}
+    .alert-pane{grid-column:2;grid-row:1/4;border-left:1px solid var(--amber);display:flex;flex-direction:column;overflow:hidden;background:var(--bg1);}
+    .alert-header{font-family:var(--head);font-size:13px;letter-spacing:3px;color:var(--amber);padding:7px 14px 4px;border-bottom:1px solid var(--line2);display:flex;align-items:center;justify-content:space-between;}
+    .alert-header .count{font-family:var(--mono);font-size:10px;color:var(--red);font-weight:600;}
+    .alert-feed{flex:1;overflow-y:auto;}
+    .alert-feed::-webkit-scrollbar{width:3px;}
+    .alert-feed::-webkit-scrollbar-thumb{background:var(--line2);}
+    .alert-item{padding:9px 14px;border-bottom:1px solid var(--line);transition:background 0.1s;}
+    .alert-item:hover{background:var(--bg2);}
+    .alert-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:3px;}
+    .alert-srv{font-size:10px;font-weight:600;color:var(--bright);letter-spacing:1px;}
+    .badge{font-size:8px;font-weight:600;letter-spacing:2px;padding:1px 5px;border-radius:2px;}
+    .badge.WARNING{background:#431407;color:var(--orange);border:1px solid #7c2d12;}
+    .badge.CRITICAL{background:#450a0a;color:var(--red);border:1px solid #991b1b;}
+    .alert-metric{font-size:10px;color:var(--dim);margin-bottom:2px;}
+    .alert-metric strong{color:var(--text);}
+    .alert-time{font-size:9px;color:#4a4035;}
+    .empty{padding:30px 14px;font-size:10px;color:var(--dim);text-align:center;letter-spacing:1px;}
+    ::-webkit-scrollbar{width:4px;height:4px;}
+    ::-webkit-scrollbar-track{background:transparent;}
+    ::-webkit-scrollbar-thumb{background:var(--line2);border-radius:2px;}
+  </style>
+</head>
+<body>
+<div class="topbar">
+  <div class="topbar-left">
+    <span class="brand">OBSERVEOPS</span>
+    <span class="brand-sub">INFRASTRUCTURE MONITOR</span>
+  </div>
+  <div class="topbar-right">
+    <span class="status-live">LIVE&nbsp;&nbsp;5s REFRESH</span>
+    <span id="clock">—</span>
+  </div>
+</div>
+<div class="shell">
+  <div class="server-pane">
+    <div class="sec-label">SERVER HEALTH <span id="srv-updated">—</span></div>
+    <table class="srv-table">
+      <thead><tr><th>NODE</th><th>CPU %</th><th>MEM %</th><th>DISK %</th><th>NETWORK</th></tr></thead>
+      <tbody id="srv-tbody"><tr><td colspan="5" style="padding:14px 16px;color:var(--dim);">Waiting for data…</td></tr></tbody>
+    </table>
+  </div>
+  <div class="chart-pane">
+    <div class="sec-label">CPU UTILISATION — 30 MIN <span>ALL NODES</span></div>
+    <div class="chart-legend">
+      <div class="leg-item"><div class="leg-line" style="background:#d97706"></div>server-01</div>
+      <div class="leg-item"><div class="leg-line" style="background:#b45309"></div>server-02</div>
+      <div class="leg-item"><div class="leg-line" style="background:#f59e0b"></div>server-03</div>
+      <div class="leg-item"><div class="leg-line" style="background:#ea580c"></div>server-04</div>
+      <div class="leg-item"><div class="leg-line" style="background:#dc2626"></div>server-05</div>
+    </div>
+    <div class="chart-wrap"><canvas id="cpu-chart"></canvas></div>
+  </div>
+  <div class="cost-pane">
+    <div class="sec-label">COST ESTIMATION <span>LAST 60 MIN AVG</span></div>
+    <table class="cost-table">
+      <thead><tr><th>NODE</th><th>AVG CPU</th><th>AVG MEM</th><th>$/HR</th></tr></thead>
+      <tbody id="cost-tbody"><tr><td colspan="4" style="color:var(--dim);">Loading…</td></tr></tbody>
+    </table>
+  </div>
+  <div class="alert-pane">
+    <div class="alert-header">ANOMALY LOG <span class="count" id="alert-count">0</span></div>
+    <div class="alert-feed" id="alert-feed"><div class="empty">NO ANOMALIES DETECTED</div></div>
+  </div>
+</div>
+<script>
+const COLORS=['#d97706','#b45309','#f59e0b','#ea580c','#dc2626'];
+const SERVERS=['server-01','server-02','server-03','server-04','server-05'];
+function tick(){document.getElementById('clock').textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});}
+tick();setInterval(tick,1000);
+function sparkbar(pct){
+  const segs=8,filled=Math.round((pct/100)*segs),cls=pct>85?'crit':pct>70?'warn':'fill';
+  return Array.from({length:segs},(_,i)=>`<div class="sparkbar-seg ${i<filled?cls:''}"></div>`).join('');
+}
+function vcls(v){return v>85?'crit':v>70?'warn':'ok';}
+function fmt(v){return v!=null?Number(v).toFixed(1):'—';}
+function renderServers(data){
+  const tbody=document.getElementById('srv-tbody');
+  if(!data||!data.length){tbody.innerHTML='<tr><td colspan="5" style="padding:14px 16px;color:var(--dim);">No data yet…</td></tr>';return;}
+  const map={};data.forEach(r=>map[r.server_id]=r);
+  tbody.innerHTML=SERVERS.map(sid=>{
+    const r=map[sid];
+    if(!r)return`<tr><td><span class="srv-id">${sid}</span></td><td colspan="4" style="color:var(--dim);text-align:right;font-size:10px;">offline</td></tr>`;
+    const cpu=r.cpu_percent??0,mem=r.memory_percent??0,dsk=r.disk_percent??0,net=r.network_mbps??0;
+    return`<tr>
+      <td><span class="srv-id">${sid}</span></td>
+      <td><span class="val ${vcls(cpu)}">${fmt(cpu)}%</span><span class="sparkbar">${sparkbar(cpu)}</span></td>
+      <td><span class="val ${vcls(mem)}">${fmt(mem)}%</span><span class="sparkbar">${sparkbar(mem)}</span></td>
+      <td><span class="val ${vcls(dsk)}">${fmt(dsk)}%</span><span class="sparkbar">${sparkbar(dsk)}</span></td>
+      <td><span class="net-val">${fmt(net)} Mbps</span></td>
+    </tr>`;
+  }).join('');
+  document.getElementById('srv-updated').textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+let cpuChart=null;
+function initChart(){
+  const ctx=document.getElementById('cpu-chart');
+  cpuChart=new Chart(ctx,{
+    type:'line',
+    data:{labels:[],datasets:SERVERS.map((id,i)=>({label:id,data:[],borderColor:COLORS[i],backgroundColor:'transparent',borderWidth:1.5,pointRadius:0,tension:0.3}))},
+    options:{
+      responsive:true,maintainAspectRatio:false,animation:false,
+      interaction:{mode:'index',intersect:false},
+      plugins:{
+        legend:{display:false},
+        tooltip:{backgroundColor:'#0f0c00',borderColor:'#3d3300',borderWidth:1,titleColor:'#78716c',bodyColor:'#e8d5a3',
+          titleFont:{family:'IBM Plex Mono',size:10},bodyFont:{family:'IBM Plex Mono',size:11},padding:8,
+          callbacks:{label:c=>` ${c.dataset.label}: ${c.parsed.y!=null?c.parsed.y.toFixed(1):'—'}%`}},
+      },
+      scales:{
+        x:{ticks:{color:'#4a4035',font:{family:'IBM Plex Mono',size:9},maxTicksLimit:6,maxRotation:0},grid:{color:'#1a1500'}},
+        y:{min:0,max:110,ticks:{color:'#4a4035',font:{family:'IBM Plex Mono',size:9},callback:v=>v+'%'},grid:{color:'#1a1500'}},
+      },
+    },
+  });
+}
+function updateChart(history){
+  if(!cpuChart||!history?.length)return;
+  const byServer={};SERVERS.forEach(id=>byServer[id]={});
+  history.forEach(r=>{if(byServer[r.server_id])byServer[r.server_id][r.time]=r.cpu_percent;});
+  const allTimes=[...new Set(history.map(r=>r.time))].sort();
+  const step=Math.max(1,Math.floor(allTimes.length/80));
+  const labels=allTimes.filter((_,i)=>i%step===0);
+  cpuChart.data.labels=labels.map(t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));
+  cpuChart.data.datasets.forEach(ds=>{ds.data=labels.map(t=>byServer[ds.label][t]??null);});
+  cpuChart.update('none');
+}
+function renderAlerts(data){
+  const feed=document.getElementById('alert-feed'),count=document.getElementById('alert-count');
+  if(!data?.length){feed.innerHTML='<div class="empty">NO ANOMALIES DETECTED</div>';count.textContent='0';return;}
+  count.textContent=data.length;
+  feed.innerHTML=data.map(a=>`
+    <div class="alert-item">
+      <div class="alert-top"><span class="alert-srv">${a.server_id}</span><span class="badge ${a.severity}">${a.severity}</span></div>
+      <div class="alert-metric"><strong>${a.metric_name}</strong> = ${Number(a.value).toFixed(2)}&nbsp;&nbsp;z = ${Number(a.z_score).toFixed(2)}</div>
+      <div class="alert-time">${new Date(a.time).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})}</div>
+    </div>`).join('');
+}
+function renderCost(data){
+  const tbody=document.getElementById('cost-tbody');
+  if(!data?.servers?.length){tbody.innerHTML='<tr><td colspan="4" style="color:var(--dim);">No data yet</td></tr>';return;}
+  tbody.innerHTML=data.servers.map(s=>`
+    <tr>
+      <td style="color:var(--text);font-size:10px;letter-spacing:1px;">${s.server_id}</td>
+      <td style="color:var(--dim);">${Number(s.avg_cpu).toFixed(1)}%</td>
+      <td style="color:var(--dim);">${Number(s.avg_memory).toFixed(1)}%</td>
+      <td><span class="dollar">$${Number(s.estimated_hourly_cost).toFixed(3)}</span></td>
+    </tr>`).join('')+
+  `<tr>
+    <td colspan="3" style="font-size:9px;letter-spacing:2px;color:var(--dim);">TOTAL ESTIMATED HOURLY</td>
+    <td><span class="total-dollar">$${Number(data.total_hourly_cost).toFixed(3)}</span></td>
+  </tr>`;
+}
+async function fetchAll(){
+  const [cur,hist,alerts,cost]=await Promise.allSettled([
+    fetch('/api/current').then(r=>r.ok?r.json():[]),
+    fetch('/api/history?minutes=30').then(r=>r.ok?r.json():[]),
+    fetch('/api/anomalies?limit=20').then(r=>r.ok?r.json():[]),
+    fetch('/api/cost').then(r=>r.ok?r.json():{}),
+  ]);
+  renderServers(cur.value??[]);
+  updateChart(hist.value??[]);
+  renderAlerts(alerts.value??[]);
+  renderCost(cost.value??{});
+}
+document.addEventListener('DOMContentLoaded',()=>{initChart();fetchAll();setInterval(fetchAll,5000);});
+</script>
+</body>
+</html>
